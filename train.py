@@ -1,7 +1,10 @@
 import glob
 import os
+import sys
 
 import joblib
+import mlflow
+import mlflow.sklearn
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report, f1_score
@@ -10,7 +13,9 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-# I find the folder with the data.
+# I can set the number of trees from the terminal, for example: python train.py 100
+N_ESTIMATORS = int(sys.argv[1]) if len(sys.argv) > 1 else 300
+
 found = glob.glob("FoodData*/**/food.csv", recursive=True)
 DATA_DIR = os.path.dirname(found[0])
 
@@ -48,26 +53,53 @@ df = food.dropna(subset=["group"]).merge(wide, on="fdc_id")
 df[FEATURES] = df[FEATURES].fillna(0)
 print("Number of foods:", len(df))
 
-# I split the data and train the model.
+# I split the data.
 X = df[FEATURES]
 y = df["group"]
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
 
-model = RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=42)
-model.fit(X_train, y_train)
+# I save all experiments in a local database file mlflow.db.
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+mlflow.set_experiment("food-group-classifier")
 
-# I check the model.
-pred = model.predict(X_test)
-print("Accuracy:", round(accuracy_score(y_test, pred), 3))
-print("Macro F1:", round(f1_score(y_test, pred, average="macro"), 3))
-print(classification_report(y_test, pred))
+with mlflow.start_run():
+    model = RandomForestClassifier(n_estimators=N_ESTIMATORS, class_weight="balanced", random_state=42)
+    model.fit(X_train, y_train)
 
-# I build the search for similar foods.
+    pred = model.predict(X_test)
+    accuracy = accuracy_score(y_test, pred)
+    macro_f1 = f1_score(y_test, pred, average="macro")
+    print("n_estimators:", N_ESTIMATORS)
+    print("Accuracy:", round(accuracy, 3))
+    print("Macro F1:", round(macro_f1, 3))
+    print(classification_report(y_test, pred))
+
+    # I log the parameters of the model.
+    mlflow.log_param("model_type", "RandomForestClassifier")
+    mlflow.log_param("n_estimators", N_ESTIMATORS)
+    mlflow.log_param("class_weight", "balanced")
+    mlflow.log_param("test_size", 0.2)
+
+    # I log the metrics.
+    mlflow.log_metric("accuracy", accuracy)
+    mlflow.log_metric("macro_f1", macro_f1)
+
+    # I save the model file and log it as an artifact.
+    joblib.dump(model, "model.joblib", compress=3)
+    mlflow.log_artifact("model.joblib")
+
+    # I log the model and register it in the Model Registry.
+    # MLflow checks the saved model with skops. I trained this model myself, so I trust the tree type.
+    mlflow.sklearn.log_model(
+        model,
+        name="model",
+        registered_model_name="food-group-classifier",
+        skops_trusted_types=["sklearn.tree._tree.Tree"],
+    )
+
+# I build the search for similar foods and save the files for the API.
 knn = make_pipeline(StandardScaler(), NearestNeighbors(n_neighbors=5, metric="cosine"))
 knn.fit(df[FEATURES])
-
-# I save the files for the API.
-joblib.dump(model, "model.joblib", compress=3)
 joblib.dump(knn, "knn.joblib")
 df[["description", "group"] + FEATURES].reset_index(drop=True).to_csv("foods.csv", index=False)
 print("Saved: model.joblib, knn.joblib, foods.csv")
