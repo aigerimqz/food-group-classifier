@@ -2,3 +2,6 @@ venv/
 .ipynb_checkpoints/
 __pycache__/
 FoodData_Central_sr_legacy_food_csv_2018-04/
+mlflow.db
+mlruns/
+mlartifacts/

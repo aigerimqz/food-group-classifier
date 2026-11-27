@@ -93,7 +93,15 @@ I created the experiment food-group-classifier. For every training run I log:
 
 Model Registry:
 The model is registered as food-group-classifier. Every training run makes a new version.
-I trained 3 versions with n_estimators 50, 100 and 300.
+I trained 3 versions with n_estimators 50, 100 and 300:
+
+    n_estimators 50:  accuracy 0.912, macro F1 0.871
+    n_estimators 100: accuracy 0.918, macro F1 0.881
+    n_estimators 300: accuracy 0.919, macro F1 0.882
+
+More trees give a better result, but after 100 trees the difference is very small.
+
+MLflow 3.18 checks the saved model with skops. I trained the model myself, so in log_model I trust the type sklearn.tree._tree.Tree with skops_trusted_types.
 
 MLflow saves the runs in the local file mlflow.db. To open the MLflow UI:
 
